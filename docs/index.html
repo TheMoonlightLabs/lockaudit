@@ -50,7 +50,7 @@
   <header>
     <div>
       <h1>lockaudit <span class="badge">Live OSV.dev Scanner</span></h1>
-      <p class="muted">Zero-dependency lockfile vulnerability scanner &mdash; PyPI, npm, Yarn, Poetry, Cargo, Go, Composer, Bundler</p>
+      <p class="muted">Zero-dependency lockfile vulnerability scanner &mdash; PyPI, npm, Yarn, Poetry, Cargo, Go, Composer, Bundler, pnpm, uv, NuGet</p>
     </div>
     <div class="links">
       <a href="https://github.com/TheMoonlightLabs/lockaudit" target="_blank" rel="noopener">GitHub Repo</a>
@@ -71,6 +71,8 @@
         <option value="composer.lock">composer.lock (Composer)</option>
         <option value="Gemfile.lock">Gemfile.lock (Bundler)</option>
         <option value="pnpm-lock.yaml">pnpm-lock.yaml (pnpm)</option>
+        <option value="uv.lock">uv.lock (PyPI uv)</option>
+        <option value="packages.lock.json">packages.lock.json (NuGet)</option>
       </select>
       <button type="button" class="secondary" id="loadSample">Load Sample</button>
       <input type="file" id="fileInput" aria-label="Upload lockfile">
@@ -127,7 +129,17 @@ const SAMPLES = {
     ]
   }, null, 2),
   "Gemfile.lock": "GEM\n  remote: https://rubygems.org/\n  specs:\n    nokogiri (1.11.0)\n    rack (2.2.3)\n",
-  "pnpm-lock.yaml": "lockfileVersion: '9.0'\npackages:\n  lodash@4.17.20:\n    resolution: {integrity: sha512-dummy}\n"
+  "pnpm-lock.yaml": "lockfileVersion: '9.0'\npackages:\n  lodash@4.17.20:\n    resolution: {integrity: sha512-dummy}\n",
+  "uv.lock": "version = 1\n\n[[package]]\nname = \"requests\"\nversion = \"2.25.0\"\n\n[[package]]\nname = \"urllib3\"\nversion = \"1.26.4\"\n",
+  "packages.lock.json": JSON.stringify({
+    version: 1,
+    dependencies: {
+      "net8.0": {
+        "Newtonsoft.Json": { type: "Direct", resolved: "12.0.3" },
+        "System.Text.Encodings.Web": { type: "Transitive", resolved: "4.5.0" }
+      }
+    }
+  }, null, 2)
 };
 
 let lastResult = null;
