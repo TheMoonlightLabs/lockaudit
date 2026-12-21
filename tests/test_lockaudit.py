@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from lockaudit.osv import VulnMatch
+from lockaudit.osv import VulnMatch, query_osv
 from lockaudit.parsers import Package, parse_path
 from lockaudit.sarif import to_sarif
 
@@ -20,6 +20,22 @@ class TestParsers(unittest.TestCase):
             self.assertEqual(pkgs[0].ecosystem, "PyPI")
             self.assertEqual(pkgs[1].name, "urllib3")
             self.assertEqual(pkgs[1].version, "1.26.5")
+
+    def test_requirements_txt_edge_cases(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "requirements.txt"
+            p.write_text(
+                "-r base.txt\n"
+                "requests[security,socks]==2.31.0 # inline comment\n"
+                "  --hash=sha256:deadbeef\n"
+                "click==8.1.7\n"
+            )
+            pkgs = parse_path(p)
+            names = {pkg.name: pkg.version for pkg in pkgs}
+            self.assertIn("requests", names)
+            self.assertEqual(names["requests"], "2.31.0")
+            self.assertEqual(names["click"], "8.1.7")
+            self.assertEqual(len(pkgs), 2)
 
     def test_package_lock_json_v2(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -38,6 +54,22 @@ class TestParsers(unittest.TestCase):
             names = {pkg.name: pkg.version for pkg in pkgs}
             self.assertEqual(names["lodash"], "4.17.20")
             self.assertEqual(names["@babel/core"], "7.22.0")
+
+    def test_package_lock_json_v1(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "package-lock.json"
+            data = {
+                "lockfileVersion": 1,
+                "dependencies": {
+                    "minimist": {"version": "1.2.5"},
+                    "qs": {"version": "6.5.2"},
+                },
+            }
+            p.write_text(json.dumps(data))
+            pkgs = parse_path(p)
+            names = {pkg.name: pkg.version for pkg in pkgs}
+            self.assertEqual(names["minimist"], "1.2.5")
+            self.assertEqual(names["qs"], "6.5.2")
 
     def test_cargo_lock(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -81,6 +113,16 @@ class TestSarif(unittest.TestCase):
         self.assertEqual(len(runs), 1)
         self.assertEqual(len(runs[0]["results"]), 1)
         self.assertEqual(runs[0]["results"][0]["ruleId"], "GHSA-j8r2-6x86-q33q")
+
+    def test_to_sarif_empty(self) -> None:
+        sarif = to_sarif([])
+        self.assertEqual(sarif["version"], "2.1.0")
+        self.assertEqual(sarif["runs"][0]["results"], [])
+
+
+class TestOsv(unittest.TestCase):
+    def test_query_osv_empty(self) -> None:
+        self.assertEqual(query_osv([]), [])
 
 
 if __name__ == "__main__":
