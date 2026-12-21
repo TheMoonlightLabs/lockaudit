@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>lockaudit — Zero-Dependency Lockfile Vulnerability Scanner</title>
+<style>
+  :root {
+    --bg: #0d1117; --surface: #161b22; --border: #30363d;
+    --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
+    --crit: #f85149; --high: #db6d28; --med: #d29922; --low: #3fb950;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; padding: 2rem 1rem; }
+  .container { max-width: 980px; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem; border-bottom: 1px solid var(--border); padding-bottom: 1rem; }
+  h1 { font-size: 1.6rem; font-weight: 700; display: flex; align-items: center; gap: 0.5rem; }
+  .badge { font-size: 0.72rem; padding: 0.15rem 0.5rem; border-radius: 999px; background: #1f6feb33; color: var(--accent); border: 1px solid #1f6feb66; font-weight: 600; }
+  .links a { color: var(--accent); text-decoration: none; font-size: 0.9rem; margin-left: 1rem; }
+  .links a:hover { text-decoration: underline; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1.25rem; margin-bottom: 1.25rem; }
+  .controls { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-bottom: 0.75rem; }
+  select, button, input[type="file"] { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 0.5rem 0.75rem; font-size: 0.9rem; }
+  button.primary { background: #238636; border-color: #2ea043; color: #fff; font-weight: 600; cursor: pointer; }
+  button.primary:hover { background: #2ea043; }
+  button.secondary { cursor: pointer; }
+  button.secondary:hover { border-color: var(--accent); }
+  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  textarea { width: 100%; min-height: 180px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 0.75rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; resize: vertical; }
+  .summary { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1rem; }
+  .stat { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 0.5rem 0.9rem; font-size: 0.85rem; }
+  .stat strong { font-size: 1.1rem; margin-right: 0.25rem; }
+  .sev { display: inline-block; padding: 0.1rem 0.45rem; border-radius: 4px; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; }
+  .sev-CRITICAL { background: #f8514922; color: var(--crit); border: 1px solid var(--crit); }
+  .sev-HIGH { background: #db6d2822; color: var(--high); border: 1px solid var(--high); }
+  .sev-MEDIUM, .sev-MODERATE { background: #d2992222; color: var(--med); border: 1px solid var(--med); }
+  .sev-LOW, .sev-UNKNOWN { background: #3fb95022; color: var(--low); border: 1px solid var(--low); }
+  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  th, td { text-align: left; padding: 0.6rem 0.5rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  td a { color: var(--accent); text-decoration: none; }
+  td a:hover { text-decoration: underline; }
+  .muted { color: var(--muted); font-size: 0.85rem; }
+  .error { color: var(--crit); margin-top: 0.5rem; font-size: 0.9rem; }
+  footer { margin-top: 2rem; text-align: center; color: var(--muted); font-size: 0.8rem; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>lockaudit <span class="badge">Live OSV.dev Scanner</span></h1>
+      <p class="muted">Zero-dependency lockfile vulnerability scanner &mdash; PyPI, npm, Cargo, Go</p>
+    </div>
+    <div class="links">
+      <a href="https://github.com/TheMoonlightLabs/lockaudit" target="_blank" rel="noopener">GitHub Repo</a>
+      <a href="https://an-devon-lockaudit-api.moonlightlabs.workers.dev/health" target="_blank" rel="noopener">API Health</a>
+    </div>
+  </header>
+
+  <div class="card">
+    <div class="controls">
+      <label for="filename" class="muted">Lockfile:</label>
+      <select id="filename">
+        <option value="requirements.txt">requirements.txt (PyPI)</option>
+        <option value="package-lock.json">package-lock.json (npm)</option>
+        <option value="Cargo.lock">Cargo.lock (crates.io)</option>
+        <option value="go.sum">go.sum (Go)</option>
+      </select>
+      <button type="button" class="secondary" id="loadSample">Load Sample</button>
+      <input type="file" id="fileInput" aria-label="Upload lockfile">
+      <button type="button" class="primary" id="scanBtn">Scan Lockfile</button>
+      <button type="button" class="secondary" id="exportJson" disabled>Export JSON</button>
+    </div>
+    <textarea id="content" placeholder="Paste your requirements.txt, package-lock.json, Cargo.lock, or go.sum here..."></textarea>
+    <div id="status" class="muted" style="margin-top:0.5rem;"></div>
+    <div id="error" class="error"></div>
+  </div>
+
+  <div id="resultsCard" class="card" style="display:none;">
+    <div class="summary" id="summary"></div>
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Package</th>
+            <th>Advisory</th>
+            <th>Fixed</th>
+            <th>Summary</th>
+          </tr>
+        </thead>
+        <tbody id="findingsBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <footer>
+    Powered by <strong>lockaudit</strong> (TheMoonlightLabs) &middot; Live Worker API + OSV.dev batch queries &middot; No lockfiles are stored.
+  </footer>
+</div>
+
+<script>
+const API_URL = "https://an-devon-lockaudit-api.moonlightlabs.workers.dev/api/scan";
+const SAMPLES = {
+  "requirements.txt": "requests==2.25.0\nurllib3==1.26.4\nflask==1.1.2\npyyaml==5.3.1\n",
+  "package-lock.json": JSON.stringify({
+    name: "demo-app", lockfileVersion: 2,
+    packages: {
+      "node_modules/lodash": { version: "4.17.19" },
+      "node_modules/minimist": { version: "1.2.5" }
+    }
+  }, null, 2),
+  "Cargo.lock": '[[package]]\nname = "time"\nversion = "0.1.42"\n\n[[package]]\nname = "hyper"\nversion = "0.14.10"\n',
+  "go.sum": "golang.org/x/net v0.0.0-20210226172049-e18ecbb05110 h1:abc=\ngolang.org/x/text v0.3.3 h1:def=\n"
+};
+
+let lastResult = null;
+const filenameEl = document.getElementById("filename");
+const contentEl = document.getElementById("content");
+const statusEl = document.getElementById("status");
+const errorEl = document.getElementById("error");
+const scanBtn = document.getElementById("scanBtn");
+const exportBtn = document.getElementById("exportJson");
+const resultsCard = document.getElementById("resultsCard");
+const summaryEl = document.getElementById("summary");
+const findingsBody = document.getElementById("findingsBody");
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+document.getElementById("loadSample").addEventListener("click", () => {
+  contentEl.value = SAMPLES[filenameEl.value] || "";
+  errorEl.textContent = "";
+});
+
+document.getElementById("fileInput").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  for (const opt of filenameEl.options) {
+    if (file.name.endsWith(opt.value)) filenameEl.value = opt.value;
+  }
+  contentEl.value = await file.text();
+});
+
+exportBtn.addEventListener("click", () => {
+  if (!lastResult) return;
+  const blob = new Blob([JSON.stringify(lastResult, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "lockaudit-report.json";
+  a.click();
+});
+
+scanBtn.addEventListener("click", async () => {
+  errorEl.textContent = "";
+  const content = contentEl.value.trim();
+  if (!content) { errorEl.textContent = "Please paste or upload a lockfile first."; return; }
+  scanBtn.disabled = true;
+  statusEl.textContent = "Scanning packages against OSV.dev...";
+  const t0 = performance.now();
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filename: filenameEl.value, content })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    lastResult = data;
+    exportBtn.disabled = false;
+    renderResults(data);
+    const ms = Math.round(performance.now() - t0);
+    statusEl.textContent = `Scanned ${data.packages_scanned ?? 0} packages in ${data.elapsed_ms ?? ms}ms.`;
+  } catch (err) {
+    errorEl.textContent = `Scan failed: ${err.message}`;
+    statusEl.textContent = "";
+  } finally {
+    scanBtn.disabled = false;
+  }
+});
+
+function renderResults(data) {
+  const findings = data.findings || [];
+  const counts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 };
+  for (const f of findings) {
+    const s = (f.severity || "UNKNOWN").toUpperCase();
+    if (s in counts) counts[s]++;
+    else if (s === "MODERATE") counts.MEDIUM++;
+    else counts.LOW++;
+  }
+  summaryEl.innerHTML = `
+    <div class="stat"><strong>${data.packages_scanned ?? 0}</strong>Packages</div>
+    <div class="stat"><strong>${findings.length}</strong>Findings</div>
+    <div class="stat"><strong style="color:var(--crit)">${counts.CRITICAL}</strong>Critical</div>
+    <div class="stat"><strong style="color:var(--high)">${counts.HIGH}</strong>High</div>
+    <div class="stat"><strong style="color:var(--med)">${counts.MEDIUM}</strong>Medium</div>
+    <div class="stat"><strong style="color:var(--low)">${counts.LOW}</strong>Low/Other</div>
+  `;
+  if (!findings.length) {
+    findingsBody.innerHTML = '<tr><td colspan="5" class="muted">No known vulnerabilities found.</td></tr>';
+  } else {
+    findingsBody.innerHTML = findings.map(f => {
+      const sev = (f.severity || "UNKNOWN").toUpperCase();
+      const vid = f.id || f.vuln_id || "";
+      const ver = f.installed_version || f.version || "";
+      const url = f.advisory_url || f.url || `https://osv.dev/vulnerability/${encodeURIComponent(vid)}`;
+      return `<tr>
+        <td><span class="sev sev-${esc(sev)}">${esc(sev)}</span></td>
+        <td><code>${esc(f.package)}@${esc(ver)}</code><div class="muted">${esc(f.ecosystem)}</div></td>
+        <td><a href="${esc(url)}" target="_blank" rel="noopener">${esc(vid)}</a></td>
+        <td>${esc(f.fixed_version || "—")}</td>
+        <td>${esc(f.summary || "")}</td>
+      </tr>`;
+    }).join("");
+  }
+  resultsCard.style.display = "block";
+}
+</script>
+</body>
+</html>
