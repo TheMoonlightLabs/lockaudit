@@ -70,13 +70,14 @@
         <option value="poetry.lock">poetry.lock (Poetry)</option>
         <option value="composer.lock">composer.lock (Composer)</option>
         <option value="Gemfile.lock">Gemfile.lock (Bundler)</option>
+        <option value="pnpm-lock.yaml">pnpm-lock.yaml (pnpm)</option>
       </select>
       <button type="button" class="secondary" id="loadSample">Load Sample</button>
       <input type="file" id="fileInput" aria-label="Upload lockfile">
       <button type="button" class="primary" id="scanBtn">Scan Lockfile</button>
       <button type="button" class="secondary" id="exportJson" disabled>Export JSON</button>
     </div>
-    <textarea id="content" placeholder="Paste your requirements.txt, package-lock.json, yarn.lock, poetry.lock, Cargo.lock, go.sum, composer.lock, or Gemfile.lock here..."></textarea>
+    <textarea id="content" placeholder="Paste your requirements.txt, package-lock.json, yarn.lock, poetry.lock, Cargo.lock, go.sum, composer.lock, Gemfile.lock, or pnpm-lock.yaml here..."></textarea>
     <div id="status" class="muted" style="margin-top:0.5rem;"></div>
     <div id="error" class="error"></div>
   </div>
@@ -125,7 +126,8 @@ const SAMPLES = {
       { name: "guzzlehttp/guzzle", version: "7.2.0" }
     ]
   }, null, 2),
-  "Gemfile.lock": "GEM\n  remote: https://rubygems.org/\n  specs:\n    nokogiri (1.11.0)\n    rack (2.2.3)\n" 
+  "Gemfile.lock": "GEM\n  remote: https://rubygems.org/\n  specs:\n    nokogiri (1.11.0)\n    rack (2.2.3)\n",
+  "pnpm-lock.yaml": "lockfileVersion: '9.0'\npackages:\n  lodash@4.17.20:\n    resolution: {integrity: sha512-dummy}\n"
 };
 
 let lastResult = null;
