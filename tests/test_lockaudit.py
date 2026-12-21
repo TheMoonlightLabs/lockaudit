@@ -260,5 +260,40 @@ version = "2.31.0"
             ])
 
 
+
+    def test_packages_lock_json(self):
+        content = """{
+  "version": 1,
+  "dependencies": {
+    "net8.0": {
+      "Newtonsoft.Json": {
+        "type": "Direct",
+        "requested": "[13.0.3, )",
+        "resolved": "13.0.3"
+      },
+      "Serilog": {
+        "type": "Transitive",
+        "resolved": "3.1.1"
+      }
+    },
+    "net6.0": {
+      "Newtonsoft.Json": {
+        "type": "Direct",
+        "resolved": "13.0.3"
+      }
+    }
+  }
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "packages.lock.json"
+            f.write_text(content, encoding="utf-8")
+            pkgs = parse_path(f)
+            self.assertEqual([(x.name, x.version, x.ecosystem) for x in pkgs], [
+                ("Newtonsoft.Json", "13.0.3", "NuGet"),
+                ("Serilog", "3.1.1", "NuGet"),
+            ])
+
+
 if __name__ == "__main__":
     unittest.main()
