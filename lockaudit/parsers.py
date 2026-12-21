@@ -257,6 +257,46 @@ def parse_gemfile_lock(path: Path) -> list[Package]:
     return packages
 
 
+
+def parse_yarn_lock(path: Path) -> list[Package]:
+    """Parse yarn.lock (v1 classic) into npm Package records."""
+    packages: list[Package] = []
+    seen: set[tuple[str, str]] = set()
+    current_name: str | None = None
+    current_line: int | None = None
+
+    for idx, raw_line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), start=1):
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if not raw_line.startswith((" ", "\t")) and stripped.endswith(":"):
+            header = stripped[:-1].strip()
+            first_spec = header.split(",", 1)[0].strip().strip('"').strip("'")
+            if "@" in first_spec[1:]:
+                current_name = first_spec.rsplit("@", 1)[0]
+                current_line = idx
+            else:
+                current_name = None
+                current_line = None
+        elif current_name and stripped.startswith("version "):
+            ver_part = stripped[len("version "):].strip().strip('"').strip("'")
+            if ver_part and (current_name, ver_part) not in seen:
+                seen.add((current_name, ver_part))
+                packages.append(
+                    Package(
+                        name=current_name,
+                        version=ver_part,
+                        ecosystem="npm",
+                        source=str(path),
+                        line=current_line,
+                    )
+                )
+            current_name = None
+            current_line = None
+
+    return packages
+
+
 def parse_path(path: Path) -> list[Package]:
     name = path.name
     if name == "requirements.txt" or name.endswith(".txt"):
@@ -273,6 +313,8 @@ def parse_path(path: Path) -> list[Package]:
         return parse_composer_lock(path)
     if name == "Gemfile.lock":
         return parse_gemfile_lock(path)
+    if name == "yarn.lock":
+        return parse_yarn_lock(path)
     raise ValueError(f"Unsupported lockfile/manifest: {path}")
 
 
@@ -280,7 +322,7 @@ def discover_and_parse(paths: Iterable[Path]) -> list[Package]:
     all_pkgs: list[Package] = []
     for p in paths:
         if p.is_dir():
-            for fname in ("requirements.txt", "package-lock.json", "Cargo.lock", "go.sum", "poetry.lock", "composer.lock", "Gemfile.lock"):
+            for fname in ("requirements.txt", "package-lock.json", "Cargo.lock", "go.sum", "poetry.lock", "composer.lock", "Gemfile.lock", "yarn.lock"):
                 candidate = p / fname
                 if candidate.is_file():
                     all_pkgs.extend(parse_path(candidate))
