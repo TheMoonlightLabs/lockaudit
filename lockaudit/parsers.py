@@ -1,0 +1,170 @@
+"""Lockfile and manifest parsers for OSV.dev ecosystems."""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterable
+
+
+@dataclass(frozen=True)
+class Package:
+    name: str
+    version: str
+    ecosystem: str
+    source: str
+    line: int = 1
+
+
+_REQ_LINE_RE = re.compile(
+    r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]+\])?\s*==\s*([^\s;#]+)"
+)
+
+
+def parse_requirements_txt(path: Path) -> list[Package]:
+    packages: list[Package] = []
+    for idx, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = raw.split("#", 1)[0].strip()
+        if not line or line.startswith(("-", "git+", "http://", "https://")):
+            continue
+        m = _REQ_LINE_RE.match(line)
+        if m:
+            packages.append(
+                Package(
+                    name=m.group(1),
+                    version=m.group(2),
+                    ecosystem="PyPI",
+                    source=str(path),
+                    line=idx,
+                )
+            )
+    return packages
+
+
+def parse_package_lock_json(path: Path) -> list[Package]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    packages: list[Package] = []
+    seen: set[tuple[str, str]] = set()
+
+    # npm v7+ lockfileVersion 2/3
+    if isinstance(data.get("packages"), dict):
+        for pkg_path, info in data["packages"].items():
+            if not pkg_path or not isinstance(info, dict):
+                continue
+            version = info.get("version")
+            if not version:
+                continue
+            name = info.get("name") or pkg_path.split("node_modules/")[-1]
+            key = (name, version)
+            if name and key not in seen:
+                seen.add(key)
+                packages.append(
+                    Package(name=name, version=version, ecosystem="npm", source=str(path))
+                )
+    # npm lockfileVersion 1 fallback
+    elif isinstance(data.get("dependencies"), dict):
+        def _walk(deps: dict) -> None:
+            for name, info in deps.items():
+                if not isinstance(info, dict):
+                    continue
+                version = info.get("version")
+                if version and (name, version) not in seen:
+                    seen.add((name, version))
+                    packages.append(
+                        Package(name=name, version=version, ecosystem="npm", source=str(path))
+                    )
+                if isinstance(info.get("dependencies"), dict):
+                    _walk(info["dependencies"])
+
+        _walk(data["dependencies"])
+
+    return packages
+
+
+def parse_cargo_lock(path: Path) -> list[Package]:
+    packages: list[Package] = []
+    current_name: str | None = None
+    current_version: str | None = None
+    in_pkg = False
+
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if line == "[[package]]":
+            if in_pkg and current_name and current_version:
+                packages.append(
+                    Package(
+                        name=current_name,
+                        version=current_version,
+                        ecosystem="crates.io",
+                        source=str(path),
+                    )
+                )
+            in_pkg = True
+            current_name = None
+            current_version = None
+            continue
+        if not in_pkg:
+            continue
+        if line.startswith("name = "):
+            current_name = line.split("=", 1)[1].strip().strip('"')
+        elif line.startswith("version = "):
+            current_version = line.split("=", 1)[1].strip().strip('"')
+
+    if in_pkg and current_name and current_version:
+        packages.append(
+            Package(
+                name=current_name,
+                version=current_version,
+                ecosystem="crates.io",
+                source=str(path),
+            )
+        )
+    return packages
+
+
+def parse_go_sum(path: Path) -> list[Package]:
+    packages: list[Package] = []
+    seen: set[tuple[str, str]] = set()
+    for idx, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        parts = raw.strip().split()
+        if len(parts) < 2:
+            continue
+        name = parts[0]
+        version = parts[1].split("/go.mod")[0].lstrip("v")
+        key = (name, version)
+        if name and version and key not in seen:
+            seen.add(key)
+            packages.append(
+                Package(name=name, version=version, ecosystem="Go", source=str(path), line=idx)
+            )
+    return packages
+
+
+def parse_path(path: Path) -> list[Package]:
+    name = path.name
+    if name == "requirements.txt" or name.endswith(".txt"):
+        return parse_requirements_txt(path)
+    if name == "package-lock.json":
+        return parse_package_lock_json(path)
+    if name == "Cargo.lock":
+        return parse_cargo_lock(path)
+    if name == "go.sum":
+        return parse_go_sum(path)
+    raise ValueError(f"Unsupported lockfile/manifest: {path}")
+
+
+def discover_and_parse(paths: Iterable[Path]) -> list[Package]:
+    all_pkgs: list[Package] = []
+    for p in paths:
+        if p.is_dir():
+            for fname in ("requirements.txt", "package-lock.json", "Cargo.lock", "go.sum"):
+                candidate = p / fname
+                if candidate.is_file():
+                    all_pkgs.extend(parse_path(candidate))
+        elif p.is_file():
+            all_pkgs.extend(parse_path(p))
+        else:
+            raise FileNotFoundError(f"Path not found: {p}")
+    return all_pkgs
