@@ -4,6 +4,8 @@
  * Emits the shared lockaudit Finding JSON contract.
  */
 
+import { billingStatus, checkX402Payment, emitStripeMeterEvent } from "./billing.js";
+
 const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MiB
 const OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch";
 const OSV_VULN_URL = "https://api.osv.dev/v1/vulns/";
@@ -12,15 +14,17 @@ const CHUNK_SIZE = 500;
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Headers": "Content-Type, PAYMENT-SIGNATURE, X-PAYMENT, X-Stripe-Customer-Id",
+  "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, X-LockAudit-Payment",
 };
 
-function jsonResponse(data, status = 200) {
+function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data, null, 2), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       ...CORS_HEADERS,
+      ...extraHeaders,
     },
   });
 }
@@ -282,7 +286,7 @@ async function queryOsv(packages, lockfilePath) {
 }
 
 export default {
-  async fetch(request) {
+  async fetch(request, env = {}, ctx = null) {
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
@@ -290,7 +294,7 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/health") {
-      return jsonResponse({ ok: true, service: "lockaudit-worker", version: "0.1.0" });
+      return jsonResponse({ ok: true, service: "lockaudit-worker", version: "0.1.0", billing: billingStatus(env) });
     }
 
     if (request.method === "GET" && url.pathname === "/") {
@@ -305,6 +309,10 @@ export default {
     }
 
     if (request.method === "POST" && url.pathname === "/api/scan") {
+      const payment = await checkX402Payment(request, env, CORS_HEADERS);
+      if (!payment.ok) {
+        return payment.response;
+      }
       const contentLength = Number(request.headers.get("content-length") || 0);
       if (contentLength > MAX_BODY_BYTES) {
         return jsonResponse({ ok: false, error: "Payload exceeds 2 MiB limit" }, 413);
@@ -347,13 +355,24 @@ export default {
         const findings = await queryOsv(packages, filename);
         const sevRank = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1, UNKNOWN: 0 };
         findings.sort((a, b) => (sevRank[b.severity] || 0) - (sevRank[a.severity] || 0));
-        return jsonResponse({
-          ok: true,
-          filename,
-          packages_scanned: packages.length,
-          findings_count: findings.length,
-          findings,
-        });
+        const meterPromise = emitStripeMeterEvent(request, env, 1);
+        if (ctx && typeof ctx.waitUntil === "function") {
+          ctx.waitUntil(meterPromise);
+        } else {
+          await meterPromise;
+        }
+        const extraHeaders = payment.paid ? { "X-LockAudit-Payment": "verified" } : {};
+        return jsonResponse(
+          {
+            ok: true,
+            filename,
+            packages_scanned: packages.length,
+            findings_count: findings.length,
+            findings,
+          },
+          200,
+          extraHeaders
+        );
       } catch (err) {
         return jsonResponse({ ok: false, error: `OSV scan error: ${err.message}` }, 502);
       }
