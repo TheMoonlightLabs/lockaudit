@@ -337,6 +337,35 @@ def parse_pnpm_lock(path: Path) -> list[Package]:
             pkgs.append(Package(name=name, version=version, ecosystem="npm", source=str(path)))
     return pkgs
 
+
+
+def parse_uv_lock(path: Path) -> list[Package]:
+    """Parse uv.lock (TOML with [[package]] entries) into PyPI Package objects."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    if not text.strip():
+        return []
+    import tomllib
+    try:
+        data = tomllib.loads(text)
+    except Exception:
+        return []
+    packages: list[Package] = []
+    seen: set[tuple[str, str]] = set()
+    for pkg in data.get("package", []):
+        if not isinstance(pkg, dict):
+            continue
+        name = str(pkg.get("name", "")).strip()
+        version = str(pkg.get("version", "")).strip()
+        if not name or not version:
+            continue
+        key = (name.lower(), version)
+        if key in seen:
+            continue
+        seen.add(key)
+        packages.append(Package(name=name, version=version, ecosystem="PyPI", source=str(path)))
+    return packages
+
+
 def parse_path(path: Path) -> list[Package]:
     name = path.name
     if name == "requirements.txt" or name.endswith(".txt"):
@@ -357,6 +386,8 @@ def parse_path(path: Path) -> list[Package]:
         return parse_yarn_lock(path)
     if name == "pnpm-lock.yaml":
         return parse_pnpm_lock(path)
+    if name == "uv.lock":
+        return parse_uv_lock(path)
     raise ValueError(f"Unsupported lockfile/manifest: {path}")
 
 
