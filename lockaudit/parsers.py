@@ -215,6 +215,48 @@ def parse_composer_lock(path: Path) -> list[Package]:
     return packages
 
 
+
+_GEM_SPEC_RE = re.compile(r"^    ([A-Za-z0-9_.-]+)\s+\(([^)\s]+)\)\s*$")
+
+
+def parse_gemfile_lock(path: Path) -> list[Package]:
+    packages: list[Package] = []
+    seen: set[tuple[str, str]] = set()
+    in_gem_section = False
+    in_specs = False
+
+    for idx, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        stripped = raw.strip()
+        if not raw.startswith(" ") and stripped:
+            in_gem_section = stripped == "GEM"
+            in_specs = False
+            continue
+        if not in_gem_section:
+            continue
+        if raw == "  specs:":
+            in_specs = True
+            continue
+        if in_specs:
+            if raw.startswith("  ") and not raw.startswith("    ") and stripped:
+                in_specs = False
+                continue
+            m = _GEM_SPEC_RE.match(raw)
+            if m:
+                name, version = m.group(1), m.group(2)
+                if (name, version) not in seen:
+                    seen.add((name, version))
+                    packages.append(
+                        Package(
+                            name=name,
+                            version=version,
+                            ecosystem="RubyGems",
+                            source=str(path),
+                            line=idx,
+                        )
+                    )
+    return packages
+
+
 def parse_path(path: Path) -> list[Package]:
     name = path.name
     if name == "requirements.txt" or name.endswith(".txt"):
@@ -229,6 +271,8 @@ def parse_path(path: Path) -> list[Package]:
         return parse_poetry_lock(path)
     if name == "composer.lock":
         return parse_composer_lock(path)
+    if name == "Gemfile.lock":
+        return parse_gemfile_lock(path)
     raise ValueError(f"Unsupported lockfile/manifest: {path}")
 
 
@@ -236,7 +280,7 @@ def discover_and_parse(paths: Iterable[Path]) -> list[Package]:
     all_pkgs: list[Package] = []
     for p in paths:
         if p.is_dir():
-            for fname in ("requirements.txt", "package-lock.json", "Cargo.lock", "go.sum", "poetry.lock", "composer.lock"):
+            for fname in ("requirements.txt", "package-lock.json", "Cargo.lock", "go.sum", "poetry.lock", "composer.lock", "Gemfile.lock"):
                 candidate = p / fname
                 if candidate.is_file():
                     all_pkgs.extend(parse_path(candidate))
