@@ -106,6 +106,29 @@ class TestParsers(unittest.TestCase):
             self.assertEqual(pkgs[0].version, "0.27.0")
 
 
+
+    def test_composer_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "composer.lock"
+            f.write_text(
+                json.dumps({
+                    "packages": [
+                        {"name": "monolog/monolog", "version": "3.5.0"},
+                        {"name": "symfony/http-kernel", "version": "v6.4.3"},
+                    ],
+                    "packages-dev": [
+                        {"name": "phpunit/phpunit", "version": "10.5.10"},
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            pkgs = parse_path(f)
+            self.assertEqual(len(pkgs), 3)
+            self.assertEqual(pkgs[0].ecosystem, "Packagist")
+            self.assertEqual(pkgs[1].version, "6.4.3")
+            self.assertEqual(pkgs[2].name, "phpunit/phpunit")
+
+
 class TestSarif(unittest.TestCase):
     def test_to_sarif_structure(self) -> None:
         pkg = Package(ecosystem="PyPI", name="requests", version="2.31.0", source="requirements.txt", line=1)
