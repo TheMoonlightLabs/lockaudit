@@ -297,6 +297,46 @@ def parse_yarn_lock(path: Path) -> list[Package]:
     return packages
 
 
+
+def parse_pnpm_lock(path: Path) -> list[Package]:
+    """Parse pnpm-lock.yaml (v5/v6/v9 packages: section) without external YAML deps."""
+    pkgs: list[Package] = []
+    seen: set[tuple[str, str]] = set()
+    in_packages = False
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+        if indent == 0:
+            in_packages = stripped == "packages:"
+            continue
+        if not in_packages or indent != 2 or not stripped.endswith(":"):
+            continue
+        key = stripped[:-1].strip().strip(chr(34) + chr(39))
+        if not key:
+            continue
+        # Strip peer dependency suffixes like (react@18.0.0) or _peer
+        if "(" in key:
+            key = key.split("(", 1)[0]
+        key = key.lstrip("/")
+        name = ""
+        version = ""
+        if "@" in key:
+            # v6/v9 format: pkg@1.2.3 or @scope/pkg@1.2.3
+            idx = key.rfind("@")
+            if idx > 0:
+                name, version = key[:idx], key[idx + 1 :]
+        elif "/" in key:
+            # v5 format: pkg/1.2.3 or @scope/pkg/1.2.3
+            parts = key.rsplit("/", 1)
+            if len(parts) == 2:
+                name, version = parts[0], parts[1]
+        if name and version and (name, version) not in seen:
+            seen.add((name, version))
+            pkgs.append(Package(name=name, version=version, ecosystem="npm", source=str(path)))
+    return pkgs
+
 def parse_path(path: Path) -> list[Package]:
     name = path.name
     if name == "requirements.txt" or name.endswith(".txt"):
@@ -315,6 +355,8 @@ def parse_path(path: Path) -> list[Package]:
         return parse_gemfile_lock(path)
     if name == "yarn.lock":
         return parse_yarn_lock(path)
+    if name == "pnpm-lock.yaml":
+        return parse_pnpm_lock(path)
     raise ValueError(f"Unsupported lockfile/manifest: {path}")
 
 
@@ -322,7 +364,7 @@ def discover_and_parse(paths: Iterable[Path]) -> list[Package]:
     all_pkgs: list[Package] = []
     for p in paths:
         if p.is_dir():
-            for fname in ("requirements.txt", "package-lock.json", "Cargo.lock", "go.sum", "poetry.lock", "composer.lock", "Gemfile.lock", "yarn.lock"):
+            for fname in ("requirements.txt", "package-lock.json", "Cargo.lock", "go.sum", "poetry.lock", "composer.lock", "Gemfile.lock", "yarn.lock", "pnpm-lock.yaml"):
                 candidate = p / fname
                 if candidate.is_file():
                     all_pkgs.extend(parse_path(candidate))
