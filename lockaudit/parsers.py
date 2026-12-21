@@ -142,6 +142,47 @@ def parse_go_sum(path: Path) -> list[Package]:
     return packages
 
 
+def parse_poetry_lock(path: Path) -> list[Package]:
+    packages: list[Package] = []
+    current_name: str | None = None
+    current_version: str | None = None
+    in_pkg = False
+
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if line == "[[package]]":
+            if in_pkg and current_name and current_version:
+                packages.append(
+                    Package(
+                        name=current_name,
+                        version=current_version,
+                        ecosystem="PyPI",
+                        source=str(path),
+                    )
+                )
+            in_pkg = True
+            current_name = None
+            current_version = None
+            continue
+        if not in_pkg:
+            continue
+        if line.startswith("name = "):
+            current_name = line.split("=", 1)[1].strip().strip('"')
+        elif line.startswith("version = "):
+            current_version = line.split("=", 1)[1].strip().strip('"')
+
+    if in_pkg and current_name and current_version:
+        packages.append(
+            Package(
+                name=current_name,
+                version=current_version,
+                ecosystem="PyPI",
+                source=str(path),
+            )
+        )
+    return packages
+
+
 def parse_path(path: Path) -> list[Package]:
     name = path.name
     if name == "requirements.txt" or name.endswith(".txt"):
@@ -152,6 +193,8 @@ def parse_path(path: Path) -> list[Package]:
         return parse_cargo_lock(path)
     if name == "go.sum":
         return parse_go_sum(path)
+    if name == "poetry.lock":
+        return parse_poetry_lock(path)
     raise ValueError(f"Unsupported lockfile/manifest: {path}")
 
 
@@ -159,7 +202,7 @@ def discover_and_parse(paths: Iterable[Path]) -> list[Package]:
     all_pkgs: list[Package] = []
     for p in paths:
         if p.is_dir():
-            for fname in ("requirements.txt", "package-lock.json", "Cargo.lock", "go.sum"):
+            for fname in ("requirements.txt", "package-lock.json", "Cargo.lock", "go.sum", "poetry.lock"):
                 candidate = p / fname
                 if candidate.is_file():
                     all_pkgs.extend(parse_path(candidate))
