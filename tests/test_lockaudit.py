@@ -205,6 +205,26 @@ DEPENDENCIES
             self.assertEqual((pkgs[0].name, pkgs[0].version, pkgs[0].ecosystem), ("@babel/code-frame", "7.12.11", "npm"))
             self.assertEqual((pkgs[1].name, pkgs[1].version, pkgs[1].ecosystem), ("lodash", "4.17.21", "npm"))
 
+    def test_pnpm_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "pnpm-lock.yaml"
+            p.write_text(
+                "lockfileVersion: '6.0'\n\n"
+                "packages:\n\n"
+                "  /@babel/code-frame@7.12.11:\n"
+                "    resolution: {integrity: sha512-xxx}\n\n"
+                "  lodash@4.17.21:\n"
+                "    resolution: {integrity: sha512-yyy}\n\n"
+                "  /chalk/4.1.2:\n"
+                "    resolution: {integrity: sha512-zzz}\n",
+                encoding="utf-8",
+            )
+            pkgs = parse_path(p)
+            self.assertEqual(len(pkgs), 3)
+            self.assertEqual((pkgs[0].name, pkgs[0].version, pkgs[0].ecosystem), ("@babel/code-frame", "7.12.11", "npm"))
+            self.assertEqual((pkgs[1].name, pkgs[1].version, pkgs[1].ecosystem), ("lodash", "4.17.21", "npm"))
+            self.assertEqual((pkgs[2].name, pkgs[2].version, pkgs[2].ecosystem), ("chalk", "4.1.2", "npm"))
+
 
 class TestOsv(unittest.TestCase):
     def test_query_osv_empty(self) -> None:
