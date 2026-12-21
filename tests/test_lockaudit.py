@@ -231,5 +231,34 @@ class TestOsv(unittest.TestCase):
         self.assertEqual(query_osv([]), [])
 
 
+
+    def test_uv_lock(self):
+        content = """version = 1
+requires-python = ">=3.11"
+
+[[package]]
+name = "requests"
+version = "2.31.0"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "urllib3"
+version = "2.2.1"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "requests"
+version = "2.31.0"
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "uv.lock"
+            f.write_text(content, encoding="utf-8")
+            pkgs = parse_path(f)
+            self.assertEqual([(x.name, x.version, x.ecosystem) for x in pkgs], [
+                ("requests", "2.31.0", "PyPI"),
+                ("urllib3", "2.2.1", "PyPI"),
+            ])
+
+
 if __name__ == "__main__":
     unittest.main()
