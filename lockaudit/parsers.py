@@ -183,6 +183,38 @@ def parse_poetry_lock(path: Path) -> list[Package]:
     return packages
 
 
+
+
+def parse_composer_lock(path: Path) -> list[Package]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    packages: list[Package] = []
+    seen: set[tuple[str, str]] = set()
+    for section in ("packages", "packages-dev"):
+        entries = data.get(section)
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            name = entry.get("name")
+            version = entry.get("version")
+            if not name or not version:
+                continue
+            clean_ver = str(version).lstrip("v")
+            key = (name, clean_ver)
+            if key not in seen:
+                seen.add(key)
+                packages.append(
+                    Package(
+                        name=name,
+                        version=clean_ver,
+                        ecosystem="Packagist",
+                        source=str(path),
+                    )
+                )
+    return packages
+
+
 def parse_path(path: Path) -> list[Package]:
     name = path.name
     if name == "requirements.txt" or name.endswith(".txt"):
@@ -195,6 +227,8 @@ def parse_path(path: Path) -> list[Package]:
         return parse_go_sum(path)
     if name == "poetry.lock":
         return parse_poetry_lock(path)
+    if name == "composer.lock":
+        return parse_composer_lock(path)
     raise ValueError(f"Unsupported lockfile/manifest: {path}")
 
 
@@ -202,7 +236,7 @@ def discover_and_parse(paths: Iterable[Path]) -> list[Package]:
     all_pkgs: list[Package] = []
     for p in paths:
         if p.is_dir():
-            for fname in ("requirements.txt", "package-lock.json", "Cargo.lock", "go.sum", "poetry.lock"):
+            for fname in ("requirements.txt", "package-lock.json", "Cargo.lock", "go.sum", "poetry.lock", "composer.lock"):
                 candidate = p / fname
                 if candidate.is_file():
                     all_pkgs.extend(parse_path(candidate))
