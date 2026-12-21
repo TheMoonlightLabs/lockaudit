@@ -154,6 +154,39 @@ class TestSarif(unittest.TestCase):
         self.assertEqual(sarif["runs"][0]["results"], [])
 
 
+
+    def test_gemfile_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "Gemfile.lock"
+            p.write_text(
+                """GEM
+  remote: https://rubygems.org/
+  specs:
+    actionpack (7.1.3)
+      activesupport (= 7.1.3)
+    nokogiri (1.16.2-x86_64-linux)
+    rack (3.0.9)
+
+PLATFORMS
+  x86_64-linux
+
+DEPENDENCIES
+  actionpack (~> 7.1)
+  nokogiri
+""",
+                encoding="utf-8",
+            )
+            pkgs = parse_path(p)
+            self.assertEqual(
+                [(x.name, x.version, x.ecosystem) for x in pkgs],
+                [
+                    ("actionpack", "7.1.3", "RubyGems"),
+                    ("nokogiri", "1.16.2-x86_64-linux", "RubyGems"),
+                    ("rack", "3.0.9", "RubyGems"),
+                ],
+            )
+
+
 class TestOsv(unittest.TestCase):
     def test_query_osv_empty(self) -> None:
         self.assertEqual(query_osv([]), [])
