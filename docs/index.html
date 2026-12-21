@@ -233,17 +233,4 @@ function renderResults(data) {
       const vid = f.id || f.vuln_id || "";
       const ver = f.installed_version || f.version || "";
       const url = f.advisory_url || f.url || `https://osv.dev/vulnerability/${encodeURIComponent(vid)}`;
-      return `<tr>
-        <td><span class="sev sev-${esc(sev)}">${esc(sev)}</span></td>
-        <td><code>${esc(f.package)}@${esc(ver)}</code><div class="muted">${esc(f.ecosystem)}</div></td>
-        <td><a href="${esc(url)}" target="_blank" rel="noopener">${esc(vid)}</a></td>
-        <td>${esc(f.fixed_version || "—")}</td>
-        <td>${esc(f.summary || "")}</td>
-      </tr>`;
-    }).join("");
-  }
-  resultsCard.style.display = "block";
-}
-</script>
-</body>
-</html>
+  
