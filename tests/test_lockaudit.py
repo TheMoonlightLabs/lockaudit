@@ -95,6 +95,17 @@ class TestParsers(unittest.TestCase):
             self.assertEqual(pkgs[0].version, "0.17.0")
 
 
+    def test_poetry_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "poetry.lock"
+            p.write_text('[[package]]\nname = "httpx"\nversion = "0.27.0"\n')
+            pkgs = parse_path(p)
+            self.assertEqual(len(pkgs), 1)
+            self.assertEqual(pkgs[0].ecosystem, "PyPI")
+            self.assertEqual(pkgs[0].name, "httpx")
+            self.assertEqual(pkgs[0].version, "0.27.0")
+
+
 class TestSarif(unittest.TestCase):
     def test_to_sarif_structure(self) -> None:
         pkg = Package(ecosystem="PyPI", name="requests", version="2.31.0", source="requirements.txt", line=1)
