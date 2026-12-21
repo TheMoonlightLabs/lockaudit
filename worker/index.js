@@ -1,4 +1,4 @@
-const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_BODY_BYTES = 512 * 1024;
 const MAX_PACKAGES = 2500;
 const OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch";
 const OSV_VULN_URL = "https://api.osv.dev/v1/vulns/";
@@ -265,11 +265,11 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/api/scan") {
       const cl = Number(request.headers.get("content-length") || 0);
-      if (cl > MAX_BODY_BYTES) return jsonResponse({ ok: false, error: "Payload exceeds 2 MiB limit" }, 413);
+      if (cl > MAX_BODY_BYTES) return jsonResponse({ ok: false, error: "Payload exceeds 512 KiB limit" }, 413);
       let body;
       try {
         const text = await request.text();
-        if (text.length > MAX_BODY_BYTES) return jsonResponse({ ok: false, error: "Payload exceeds 2 MiB limit" }, 413);
+        if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) return jsonResponse({ ok: false, error: "Payload exceeds 512 KiB limit" }, 413);
         body = JSON.parse(text);
       } catch {
         return jsonResponse({ ok: false, error: "Invalid JSON body" }, 400);
