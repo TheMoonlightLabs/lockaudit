@@ -355,4 +355,112 @@ def parse_uv_lock(path: Path) -> list[Package]:
         if not isinstance(pkg, dict):
             continue
         name = str(pkg.get("name", "")).strip()
-    
+        version = str(pkg.get("version", "")).strip()
+        if not name or not version:
+            continue
+        key = (name.lower(), version)
+        if key in seen:
+            continue
+        seen.add(key)
+        packages.append(Package(name=name, version=version, ecosystem="PyPI", source=str(path)))
+    return packages
+
+
+
+
+def parse_packages_lock_json(path: Path) -> list[Package]:
+    """Parse NuGet packages.lock.json (v1/v2) into Package objects."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(data, dict):
+        return []
+    deps = data.get("dependencies")
+    if not isinstance(deps, dict):
+        return []
+    pkgs: list[Package] = []
+    seen: set[tuple[str, str]] = set()
+    for tfm_deps in deps.values():
+        if not isinstance(tfm_deps, dict):
+            continue
+        for name, info in tfm_deps.items():
+            if not isinstance(info, dict):
+                continue
+            ver = info.get("resolved")
+            if isinstance(name, str) and isinstance(ver, str) and name and ver:
+                key = (name, ver)
+                if key not in seen:
+                    seen.add(key)
+                    pkgs.append(Package(name=name, version=ver, ecosystem="NuGet", source=str(path)))
+    return pkgs
+
+
+def parse_pubspec_lock(path: Path) -> list[Package]:
+    """Parse Dart/Flutter pubspec.lock (OSV ecosystem: Pub)."""
+    pkgs: list[Package] = []
+    in_packages = False
+    current_name: str | None = None
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        stripped = raw.strip()
+        if indent == 0:
+            in_packages = stripped == "packages:"
+            current_name = None
+            continue
+        if not in_packages:
+            continue
+        if indent == 2 and stripped.endswith(":"):
+            current_name = stripped[:-1].strip().strip("'\"")
+        elif indent == 4 and current_name and stripped.startswith("version:"):
+            ver = stripped.split(":", 1)[1].strip().strip("'\"")
+            if ver:
+                pkgs.append(Package(name=current_name, version=ver, ecosystem="Pub", source=str(path)))
+            current_name = None
+    return pkgs
+
+
+def parse_path(path: Path) -> list[Package]:
+    name = path.name
+    if name == "requirements.txt" or name.endswith(".txt"):
+        return parse_requirements_txt(path)
+    if name == "package-lock.json":
+        return parse_package_lock_json(path)
+    if name == "Cargo.lock":
+        return parse_cargo_lock(path)
+    if name == "go.sum":
+        return parse_go_sum(path)
+    if name == "poetry.lock":
+        return parse_poetry_lock(path)
+    if name == "composer.lock":
+        return parse_composer_lock(path)
+    if name == "Gemfile.lock":
+        return parse_gemfile_lock(path)
+    if name == "yarn.lock":
+        return parse_yarn_lock(path)
+    if name == "pnpm-lock.yaml":
+        return parse_pnpm_lock(path)
+    if name == "uv.lock":
+        return parse_uv_lock(path)
+    if name == "packages.lock.json":
+        return parse_packages_lock_json(path)
+    if name == "pubspec.lock":
+        return parse_pubspec_lock(path)
+    raise ValueError(f"Unsupported lockfile/manifest: {path}")
+
+
+def discover_and_parse(paths: Iterable[Path]) -> list[Package]:
+    all_pkgs: list[Package] = []
+    for p in paths:
+        if p.is_dir():
+            for fname in ("requirements.txt", "package-lock.json", "Cargo.lock", "go.sum", "poetry.lock", "composer.lock", "Gemfile.lock", "yarn.lock", "pnpm-lock.yaml", "uv.lock", "packages.lock.json", "pubspec.lock"):
+                candidate = p / fname
+                if candidate.is_file():
+                    all_pkgs.extend(parse_path(candidate))
+        elif p.is_file():
+            all_pkgs.extend(parse_path(p))
+        else:
+            raise FileNotFoundError(f"Path not found: {p}")
+    return all_pkgs
