@@ -187,6 +187,25 @@ DEPENDENCIES
             )
 
 
+
+    def test_yarn_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "yarn.lock"
+            p.write_text(
+                '# yarn lockfile v1\n\n'
+                '"@babel/code-frame@^7.0.0":\n'
+                '  version "7.12.11"\n'
+                '  resolved "https://registry.yarnpkg.com/@babel/code-frame/-/code-frame-7.12.11.tgz"\n\n'
+                'lodash@^4.17.20, lodash@^4.17.21:\n'
+                '  version "4.17.21"\n',
+                encoding="utf-8",
+            )
+            pkgs = parse_path(p)
+            self.assertEqual(len(pkgs), 2)
+            self.assertEqual((pkgs[0].name, pkgs[0].version, pkgs[0].ecosystem), ("@babel/code-frame", "7.12.11", "npm"))
+            self.assertEqual((pkgs[1].name, pkgs[1].version, pkgs[1].ecosystem), ("lodash", "4.17.21", "npm"))
+
+
 class TestOsv(unittest.TestCase):
     def test_query_osv_empty(self) -> None:
         self.assertEqual(query_osv([]), [])
