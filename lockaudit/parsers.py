@@ -396,6 +396,32 @@ def parse_packages_lock_json(path: Path) -> list[Package]:
     return pkgs
 
 
+def parse_pubspec_lock(path: Path) -> list[Package]:
+    """Parse Dart/Flutter pubspec.lock (OSV ecosystem: Pub)."""
+    pkgs: list[Package] = []
+    in_packages = False
+    current_name: str | None = None
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        stripped = raw.strip()
+        if indent == 0:
+            in_packages = stripped == "packages:"
+            current_name = None
+            continue
+        if not in_packages:
+            continue
+        if indent == 2 and stripped.endswith(":"):
+            current_name = stripped[:-1].strip().strip("'\"")
+        elif indent == 4 and current_name and stripped.startswith("version:"):
+            ver = stripped.split(":", 1)[1].strip().strip("'\"")
+            if ver:
+                pkgs.append(Package(name=current_name, version=ver, ecosystem="Pub", source=str(path)))
+            current_name = None
+    return pkgs
+
+
 def parse_path(path: Path) -> list[Package]:
     name = path.name
     if name == "requirements.txt" or name.endswith(".txt"):
@@ -420,6 +446,8 @@ def parse_path(path: Path) -> list[Package]:
         return parse_uv_lock(path)
     if name == "packages.lock.json":
         return parse_packages_lock_json(path)
+    if name == "pubspec.lock":
+        return parse_pubspec_lock(path)
     raise ValueError(f"Unsupported lockfile/manifest: {path}")
 
 
@@ -427,7 +455,7 @@ def discover_and_parse(paths: Iterable[Path]) -> list[Package]:
     all_pkgs: list[Package] = []
     for p in paths:
         if p.is_dir():
-            for fname in ("requirements.txt", "package-lock.json", "Cargo.lock", "go.sum", "poetry.lock", "composer.lock", "Gemfile.lock", "yarn.lock", "pnpm-lock.yaml", "uv.lock", "packages.lock.json"):
+            for fname in ("requirements.txt", "package-lock.json", "Cargo.lock", "go.sum", "poetry.lock", "composer.lock", "Gemfile.lock", "yarn.lock", "pnpm-lock.yaml", "uv.lock", "packages.lock.json", "pubspec.lock"):
                 candidate = p / fname
                 if candidate.is_file():
                     all_pkgs.extend(parse_path(candidate))
